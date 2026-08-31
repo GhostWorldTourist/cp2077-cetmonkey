@@ -1,0 +1,12 @@
+build/
+*.zip
+
+# Runtime output, written into the mod folder while the game runs. If a live
+# install is ever copied over src\, these are what must not come with it.
+config.lua
+output.txt
+log.txt
+cetmonkey.log
+db.sqlite3
+capture_count.lua
+__folder_managed_by_vortex

@@ -1,0 +1,91 @@
+# Push a version tag, get a GitHub release with the zip attached, ready to
+# upload to Nexus.
+#
+# The package is built by tools/New-ModPackage.ps1 - the same script run
+# locally - so if the zip is wrong it is wrong in one place.
+
+name: release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version from tag
+        id: v
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}" -replace '^v', ''
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { $v = '0.0.0-dev' }
+          "version=$v"              >> $env:GITHUB_OUTPUT
+          "zipname=CETMonkey-$v.zip" >> $env:GITHUB_OUTPUT
+
+      - name: Build package
+        shell: pwsh
+        run: .\tools\New-ModPackage.ps1 -Version '${{ steps.v.outputs.version }}'
+
+      # The gate. A mod manager unpacks relative to the game root, so the zip
+      # root IS the install instruction, and a missing file installs silently.
+      - name: Verify the archive
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = Join-Path 'build' '${{ steps.v.outputs.zipname }}'
+          $z = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
+          try {
+            $names = $z.Entries.FullName
+            $roots = $names | ForEach-Object { ($_ -split '/')[0] } | Sort-Object -Unique
+            $bad = @($roots | Where-Object { $_ -ne 'bin' })
+            if ($bad) { throw "zip root has $($bad -join ', ') - a manager would install this to the wrong place" }
+
+            $base = 'bin/x64/plugins/cyber_engine_tweaks/mods/cetmonkey'
+            foreach ($need in "$base/init.lua", "$base/locations.lua", "$base/scripts/manifest.lua") {
+              if ($names -notcontains $need) { throw "package is missing $need" }
+            }
+
+            # Runtime state and personal data must never reach a release.
+            foreach ($never in 'config.lua','output.txt','log.txt','cetmonkey.log','db.sqlite3') {
+              if ($names -contains "$base/$never") { throw "$never is runtime state and must not ship" }
+            }
+
+            $scripts = @($names | Where-Object { $_ -like "$base/scripts/*.lua" -and $_ -notlike '*manifest.lua' })
+            if ($scripts.Count -lt 1) { throw "no scripts in the package - the library would be empty" }
+            Write-Host "ok: $($z.Entries.Count) entries, $($scripts.Count) script(s), root $($roots -join ', ')"
+          } finally { $z.Dispose() }
+
+      - name: Changelog
+        id: log
+        shell: bash
+        run: |
+          prev=$(git describe --tags --abbrev=0 "${{ github.ref_name }}^" 2>/dev/null || true)
+          if [ -n "$prev" ]; then
+            body=$(git log --no-merges --pretty=format:'- %s' "$prev..${{ github.ref_name }}")
+          else
+            body="First public release."
+          fi
+          { echo 'text<<CMEOF'; echo "$body"; echo 'CMEOF'; } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cetmonkey-package
+          path: build/*.zip
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/*.zip
+          generate_release_notes: true

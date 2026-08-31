@@ -1,0 +1,21 @@
+-- locations.lua -- the Teleport tab's list.
+--
+-- Ships empty on purpose. Somebody else's saved locations are of no use to you,
+-- and a location list is personal: it records where you have been and what you
+-- called it.
+--
+-- To fill it, point the generator at AMM's User\Locations folder, or write rows
+-- by hand in this shape:
+--
+--   return {
+--     { name = "Afterlife", x = -1470.5, y = 1420.9, z = 15.2, w = 1, yaw = 90 },
+--   }
+--
+-- x, y, z are world coordinates; w is almost always 1; yaw is the direction you
+-- face on arrival and may be omitted. The Record here button in the Teleport tab
+-- writes a single location in AMM's own JSON format, ready to be moved into
+-- AMM's folder or converted into a row above.
+--
+-- Regenerating replaces this file, so keep hand-written rows somewhere else.
+return {
+}
